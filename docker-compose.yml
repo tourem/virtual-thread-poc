@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: vtbench-postgres
+    environment:
+      POSTGRES_DB: vtbench
+      POSTGRES_USER: vtuser
+      POSTGRES_PASSWORD: vtpass
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    # Augmente max_connections pour qu'on ne soit pas limité par PG
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=300"
+      - "-c"
+      - "shared_buffers=256MB"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vtuser -d vtbench"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  mock-external:
+    build: ./mock-external
+    container_name: vtbench-mock
+    environment:
+      LATENCY_MS: "100"
+    ports:
+      - "9000:9000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:9000/health')\""]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: ./api
+    container_name: vtbench-api
+    environment:
+      # SPRING_PROFILES_ACTIVE est défini par le script run-benchmark.sh
+      # ("classic" ou "virtual")
+      SPRING_PROFILES_ACTIVE: "${MODE:-classic}"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/vtbench
+      SPRING_DATASOURCE_USERNAME: vtuser
+      SPRING_DATASOURCE_PASSWORD: vtpass
+      EXTERNAL_API_URL: http://mock-external:9000
+      HIKARI_POOL_SIZE: "100"
+      TOMCAT_THREADS_MAX: "200"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-external:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/actuator/health || exit 1"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 20s

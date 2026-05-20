@@ -1,0 +1,58 @@
+spring:
+  application:
+    name: vt-benchmark
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/vtbench}
+    username: ${SPRING_DATASOURCE_USERNAME:vtuser}
+    password: ${SPRING_DATASOURCE_PASSWORD:vtpass}
+    hikari:
+      # Pool généreux pour ne PAS être le goulot d'étranglement dans ce bench
+      maximum-pool-size: ${HIKARI_POOL_SIZE:100}
+      connection-timeout: 10000
+
+server:
+  tomcat:
+    threads:
+      # Defaut Tomcat - 200 threads max en mode classic
+      max: ${TOMCAT_THREADS_MAX:200}
+      min-spare: 10
+    max-connections: 8192
+    accept-count: 2000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      percentiles:
+        http.server.requests: 0.5, 0.95, 0.99
+
+# Logs minimaux pour ne pas polluer les perfs
+logging:
+  level:
+    root: WARN
+    org.springframework: WARN
+
+---
+# Profil CLASSIC : threads plateforme uniquement (comportement historique)
+spring:
+  config:
+    activate:
+      on-profile: classic
+  threads:
+    virtual:
+      enabled: false
+
+---
+# Profil VIRTUAL : virtual threads activés pour les requêtes HTTP, @Async, @Scheduled
+spring:
+  config:
+    activate:
+      on-profile: virtual
+  threads:
+    virtual:
+      enabled: true
